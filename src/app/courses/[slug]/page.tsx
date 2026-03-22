@@ -1,4 +1,4 @@
-// app/courses/[slug]/page.tsx
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -9,87 +9,103 @@ import {
   Users,
   Star,
 } from "lucide-react";
-import Image from "next/image";
-import AnimatedGradientBackground from "@/components/layout/Animatedgradientbackground";
+import PageBackground from "@/components/layout/PageBackground";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Logo } from "@/components/ui/Logo";
+import { type Course, LEVEL_LABELS, formatPrice } from "@/types/course";
+import { API_BASE } from "@/lib/api";
+import { getToken } from "@/lib/getUser";
 
-type Course = {
-  ID: string;
-  Slug: string;
-  Title: string;
-  Subtitle: string | null;
-  Description: string | null;
-  CoverURL: string | null;
-  Status: string;
-  Price: number;
-  Currency: string;
-  Level: "beginner" | "intermediate" | "advanced";
-  CreatedAt: string;
-  UpdatedAt: string;
-  CreatedID: string;
-};
+// ─── Data fetching ────────────────────────────────────────────────────────────
 
-export default async function CourseDetailPage({
+async function fetchCourse(slug: string, token: string): Promise<Course> {
+  const res = await fetch(`${API_BASE}/courses/${slug}`, {
+    headers: {
+      Accept: "application/json",
+      Authorization: token,
+    },
+    next: { revalidate: 60 },
+  });
+
+  if (res.status === 404) notFound();
+
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+
+  const json = await res.json();
+
+  // API may return the course under data.course (nested) or directly under data (flat)
+  const course = json?.data?.course ?? json?.data ?? null;
+
+  if (!course) {
+    console.error(
+      "[fetchCourse] unexpected response shape for slug:",
+      slug,
+      JSON.stringify(json),
+    );
+    notFound();
+  }
+
+  return course as Course;
+}
+
+// ─── Page ─────────────────────────────────────────────────────────────────────
+
+interface PageProps {
+  params: Promise<{ slug: string }>;
+}
+
+export async function generateMetadata({
   params,
-}: {
-  params: Promise<{ slug: string }>; // для Next.js 15+
-}) {
+}: PageProps): Promise<Metadata> {
   const { slug } = await params;
+  return {
+    title: `Курс: ${slug.replace(/-/g, " ")} | Handbooks`,
+    description: "Погрузитесь в увлекательное обучение на платформе Handbooks",
+  };
+}
 
-  let course: Course | null = null;
+export default async function CourseDetailPage({ params }: PageProps) {
+  const { slug } = await params;
+  const token = await getToken();
+
+  let course: Course;
 
   try {
-    const apiUrl = `http://localhost:3001/courses/${slug}`; // ← предполагаем, что эндпоинт именно такой
-    // Если в твоём API это /courses/{courseID}, то замени slug на ID и используй поиск по ID
-
-    const res = await fetch(apiUrl, {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-        Authorization: `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjUyYjA5MWZhLWI2YTUtNDc2MS05MjVjLWYxZTdkZDBlZDQ4NCIsImVtYWlsIjoiQ3VydF9SaWNlQGhvdG1haWwuY29tIiwicm9sZSI6IiIsInRva2VuX2lkIjoiMzIzMDMyMzYyZDMwMzEyZDMyMzQyMDMxMzQzYTMyMzkzYTMxMzgyZTM5MzQzMzMyMzYzOTMyMzkzMzIwMmIzMDMwMzAzMDIwNTU1NDQzMjA2ZDNkMmIzMTMwMmUzMjM2MzEzMjM1MzczMjM2MzQzNTMyNjIzMDM5MzE2NjYxMmQ2MjM2NjEzNTJkMzQzNzM2MzEyZDM5MzIzNTYzMmQ2NjMxNjUzNzY0NjQzMDY1NjQzNDM4MzQiLCJpc3MiOiJoYW5kYm9va3MtYXBpIiwic3ViIjoiNTJiMDkxZmEtYjZhNS00NzYxLTkyNWMtZjFlN2RkMGVkNDg0IiwiZXhwIjoxNzY5MzUxMzU4LCJpYXQiOjE3NjkyNjQ5NTh9.5B6YnHkQl9Fus-oe6AvpOo1xmJib5f343KNEL2xvJYs`,
-      },
-      next: { revalidate: 60 }, // кэш на 1 минуту — курс может обновляться
-      // cache: 'no-store' // для отладки
-    });
-
-    if (!res.ok) {
-      if (res.status === 404) {
-        notFound(); // покажет 404 страницу Next.js
-      }
-      const errorText = await res.text();
-      console.error("Ошибка загрузки курса:", res.status, errorText);
-      throw new Error("Не удалось загрузить курс");
-    }
-
-    const json = await res.json();
-
-    // Предполагаем структуру ответа как в списке курсов
-    course = json?.data.course ?? null; // или json?.data?.course если обёртка другая
-  } catch (error) {
-    console.error("Fetch course error:", error);
+    course = await fetchCourse(slug, token);
+  } catch (err) {
+    console.error("Fetch course error:", err);
     return (
-      <div className="container mx-auto px-4 py-16 text-center">
-        <h1 className="text-4xl font-bold text-red-600 mb-6">Ошибка</h1>
-        <p className="text-xl text-gray-700">
-          Не удалось загрузить курс. Проверьте соединение или попробуйте позже.
-        </p>
-        <Link
-          href="/courses"
-          className="mt-8 inline-block text-blue-600 hover:underline"
-        >
-          ← Вернуться к списку курсов
-        </Link>
+      <div className="relative min-h-screen overflow-hidden">
+        <PageBackground />
+        <div className="relative z-10 flex items-center justify-center min-h-screen px-6">
+          <div className="text-center">
+            <h1 className="text-4xl font-bold text-white mb-4">
+              Ошибка загрузки
+            </h1>
+            <p className="text-indigo-200/80 mb-8 text-lg">
+              Не удалось загрузить курс. Попробуйте позже.
+            </p>
+            <Link
+              href="/courses"
+              className="text-indigo-300 hover:text-indigo-200 underline transition-colors"
+            >
+              ← Вернуться к списку курсов
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }
 
-  if (!course) notFound();
-
   return (
-    <div className="relative min-h-screen overflow-hidden bg-gradient-to-br from-indigo-950 via-purple-900 to-indigo-900">
-      <AnimatedGradientBackground />
+    <div className="relative min-h-screen overflow-hidden">
+      <PageBackground />
 
       <div className="relative z-10">
-        {/* Hero-обложка с градиентным оверлеем */}
+        {/* ── Hero ── */}
         <div className="relative h-[60vh] min-h-[500px] flex items-end">
           {course.CoverURL ? (
             <>
@@ -98,33 +114,37 @@ export default async function CourseDetailPage({
                 alt={course.Title}
                 className="absolute inset-0 w-full h-full object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-indigo-950/90 via-indigo-950/60 to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-t from-indigo-950/90 via-indigo-950/50 to-transparent" />
             </>
           ) : (
             <div className="absolute inset-0 bg-gradient-to-br from-indigo-800 to-purple-800 flex items-center justify-center">
-              <BookOpen className="w-32 h-32 text-white/30" />
+              <BookOpen className="w-32 h-32 text-white/20" />
             </div>
           )}
 
+          {/* ── Overlay navigation bar ── */}
+          <div className="absolute top-0 inset-x-0 z-20 px-6 py-5 flex items-center justify-between bg-gradient-to-b from-black/50 to-transparent">
+            <Link
+              href="/courses"
+              className="flex items-center gap-2 text-white/80 hover:text-white transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="text-sm font-medium">Все курсы</span>
+            </Link>
+            <Logo size="sm" href="/" />
+          </div>
+
           <div className="relative container mx-auto px-6 pb-16 md:pb-24">
             <div className="max-w-4xl">
-              <div className="inline-flex items-center gap-2 px-4 py-2 bg-white/10 backdrop-blur-md rounded-full text-sm font-medium text-white border border-white/20 mb-6">
-                <span>
-                  {course.Level === "beginner"
-                    ? "Начинающий"
-                    : course.Level === "intermediate"
-                      ? "Средний"
-                      : "Продвинутый"}
-                </span>
-                <span>•</span>
-                <span>
-                  {course.Price === 0
-                    ? "Бесплатно"
-                    : `${Math.round(course.Price)} ${course.Currency}`}
-                </span>
+              {/* Meta badges */}
+              <div className="flex flex-wrap gap-2 mb-6">
+                <Badge variant="glass">{LEVEL_LABELS[course.Level]}</Badge>
+                <Badge variant="glass">
+                  {formatPrice(course.Price, course.Currency)}
+                </Badge>
               </div>
 
-              <h1 className="text-4xl md:text-6xl font-bold text-white mb-4 drop-shadow-lg">
+              <h1 className="text-4xl md:text-6xl font-bold text-white mb-4 drop-shadow-lg leading-tight">
                 {course.Title}
               </h1>
 
@@ -134,14 +154,15 @@ export default async function CourseDetailPage({
                 </p>
               )}
 
+              {/* Stats */}
               <div className="flex flex-wrap gap-6 text-indigo-200/80">
                 <div className="flex items-center gap-2">
                   <Clock className="w-5 h-5" />
-                  <span>12 часов</span> {/* placeholder */}
+                  <span>12 часов</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Users className="w-5 h-5" />
-                  <span>1,240 студентов</span>
+                  <span>1 240 студентов</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Star className="w-5 h-5 text-yellow-400 fill-yellow-400" />
@@ -152,67 +173,77 @@ export default async function CourseDetailPage({
           </div>
         </div>
 
-        {/* Основной контент */}
+        {/* ── Content ── */}
         <div className="container mx-auto px-6 py-12 md:py-16">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
-            {/* Основная колонка */}
-            <div className="lg:col-span-2 space-y-12">
-              {/* Описание */}
-              <section className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-8 md:p-10">
+            {/* Main column */}
+            <div className="lg:col-span-2 space-y-8">
+              {/* About */}
+              <section className="card-glass p-8 md:p-10">
                 <h2 className="text-3xl font-bold text-white mb-6">О курсе</h2>
                 <div
-                  className="prose prose-invert prose-indigo max-w-none"
+                  className="prose prose-invert prose-indigo max-w-none text-indigo-200/80 leading-relaxed"
                   dangerouslySetInnerHTML={{
                     __html:
-                      course.Description?.replace(/\n/g, "<br>") ||
+                      course.Description?.replace(/\n/g, "<br>") ??
                       "<p>Подробное описание курса скоро появится...</p>",
                   }}
                 />
               </section>
 
-              {/* Содержание (placeholder) */}
-              <section className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-8 md:p-10">
+              {/* What you'll learn */}
+              <section className="card-glass p-8 md:p-10">
                 <h2 className="text-3xl font-bold text-white mb-6">
                   Что вы узнаете
                 </h2>
-                <ul className="space-y-4 text-indigo-200">
-                  <li className="flex items-start gap-3">
-                    <PlayCircle className="w-6 h-6 text-indigo-400 mt-1 flex-shrink-0" />
-                    <span>Основы и продвинутые техники</span>
+                <ul className="space-y-4">
+                  <li className="flex items-start gap-3 text-indigo-200/80">
+                    <PlayCircle className="w-6 h-6 text-indigo-400 mt-0.5 flex-shrink-0" />
+                    <span>
+                      Основы и продвинутые техники работы с материалом
+                    </span>
                   </li>
-                  {/* Добавь реальные уроки позже */}
+                  <li className="flex items-start gap-3 text-indigo-200/80">
+                    <PlayCircle className="w-6 h-6 text-indigo-400 mt-0.5 flex-shrink-0" />
+                    <span>Практические проекты для портфолио</span>
+                  </li>
+                  <li className="flex items-start gap-3 text-indigo-200/80">
+                    <PlayCircle className="w-6 h-6 text-indigo-400 mt-0.5 flex-shrink-0" />
+                    <span>Лучшие практики и паттерны из реальных проектов</span>
+                  </li>
                 </ul>
               </section>
             </div>
 
-            {/* Сайдбар (sticky) */}
-            <aside className="lg:sticky lg:top-8 h-fit space-y-8">
-              <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-8 shadow-2xl">
+            {/* Sidebar */}
+            <aside className="lg:sticky lg:top-8 h-fit space-y-4">
+              <div className="card-glass p-8 shadow-2xl">
+                {/* Price */}
                 <div className="text-center mb-6">
                   <div className="text-5xl font-bold text-white mb-2">
-                    {course.Price === 0
-                      ? "Бесплатно"
-                      : `${Math.round(course.Price)} ${course.Currency}`}
+                    {formatPrice(course.Price, course.Currency)}
                   </div>
-                  <p className="text-indigo-300">Пожизненный доступ</p>
+                  <p className="text-indigo-300 text-sm">Пожизненный доступ</p>
                 </div>
 
-                <button className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 text-white py-5 rounded-2xl font-bold text-lg hover:from-indigo-500 hover:to-purple-500 hover:shadow-xl hover:shadow-indigo-500/30 transition-all duration-300 mb-6">
+                {/* CTA */}
+                <Button variant="primary" size="lg" className="w-full mb-6">
                   Записаться на курс
-                </button>
+                </Button>
 
-                <div className="text-center text-sm text-indigo-200/70">
-                  <p>Гарантия возврата 30 дней</p>
-                  <p className="mt-2">Поддержка 24/7</p>
+                <div className="text-center space-y-1 text-sm text-indigo-200/60">
+                  <p>Гарантия возврата денег — 30 дней</p>
+                  <p>Поддержка 24/7</p>
                 </div>
               </div>
 
+              {/* Back link */}
               <Link
                 href="/courses"
-                className="flex items-center justify-center gap-2 text-indigo-300 hover:text-indigo-200 transition py-4 border-t border-white/10"
+                className="flex items-center justify-center gap-2 text-indigo-300 hover:text-indigo-200 transition-colors py-4"
               >
-                <ArrowLeft className="w-5 h-5" />
-                Назад к всем курсам
+                <ArrowLeft className="w-4 h-4" />
+                Назад ко всем курсам
               </Link>
             </aside>
           </div>
@@ -220,16 +251,4 @@ export default async function CourseDetailPage({
       </div>
     </div>
   );
-}
-
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}) {
-  const { slug } = await params;
-  return {
-    title: `Курс: ${slug.replace(/-/g, " ")} | Handbooks`,
-    description: "Погрузитесь в увлекательное обучение...",
-  };
 }

@@ -1,18 +1,14 @@
-// app/page.tsx
-"use client";
+import PageBackground from "@/components/layout/PageBackground";
+import LandingHeader from "@/components/landing/LandingHeader";
+import HeroSection from "@/components/landing/HeroSection";
+import FeaturesSection from "@/components/landing/FeaturesSection";
+import FooterSection from "@/components/landing/FooterSection";
 
-import Header from "@/components/header";
-import BackgroundBlobs from "@/components/layout/BackgroundBlobs";
-import FeaturesSection from "@/components/sections/FeaturesSection";
-import FooterSection from "@/components/sections/FooterSection";
-import HeroSection from "@/components/sections/HeroSection";
-
-export default function HomePage() {
+export default function LandingPage() {
   return (
-    <div className="relative min-h-screen overflow-hidden bg-gradient-to-br from-indigo-950 via-purple-900 to-indigo-900">
-      <Header />
-      <BackgroundBlobs />
-
+    <div className="relative min-h-screen overflow-hidden">
+      <PageBackground />
+      <LandingHeader />
       <HeroSection />
       <FeaturesSection />
       <FooterSection />

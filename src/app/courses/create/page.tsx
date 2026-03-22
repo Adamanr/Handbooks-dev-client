@@ -1,70 +1,179 @@
-// app/courses/create/page.tsx
 "use client";
 
-import { useState, useRef, ErrorInfo } from "react";
-import Link from "next/link";
-import { ArrowLeft, Upload, X, Save, BookOpen } from "lucide-react";
-import AnimatedGradientBackground from "@/components/layout/Animatedgradientbackground";
+import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { ErrorProps } from "next/error";
+import Link from "next/link";
+import { ArrowLeft, Upload, X, Save, BookOpen, RefreshCw } from "lucide-react";
+import { Logo } from "@/components/ui/Logo";
+import PageBackground from "@/components/layout/PageBackground";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
+import { createCourse } from "./actions";
+
+// ─── Slug generation ──────────────────────────────────────────────────────────
+
+const TRANSLIT: Record<string, string> = {
+  а: "a",
+  б: "b",
+  в: "v",
+  г: "g",
+  д: "d",
+  е: "e",
+  ё: "yo",
+  ж: "zh",
+  з: "z",
+  и: "i",
+  й: "j",
+  к: "k",
+  л: "l",
+  м: "m",
+  н: "n",
+  о: "o",
+  п: "p",
+  р: "r",
+  с: "s",
+  т: "t",
+  у: "u",
+  ф: "f",
+  х: "kh",
+  ц: "ts",
+  ч: "ch",
+  ш: "sh",
+  щ: "shch",
+  ъ: "",
+  ы: "y",
+  ь: "",
+  э: "e",
+  ю: "yu",
+  я: "ya",
+};
+
+function toSlug(title: string): string {
+  return title
+    .toLowerCase()
+    .trim()
+    .split("")
+    .map((c) => TRANSLIT[c] ?? c)
+    .join("")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+}
+
+// ─── Form state ───────────────────────────────────────────────────────────────
+
+interface FormData {
+  title: string;
+  subtitle: string;
+  slug: string;
+  level: string;
+  price: number;
+  currency: string;
+  description: string;
+  coverPreview: string | null;
+  coverFile: File | null;
+}
+
+const INITIAL_FORM: FormData = {
+  title: "",
+  subtitle: "",
+  slug: "",
+  level: "beginner",
+  price: 0,
+  currency: "EUR",
+  description: "",
+  coverPreview: null,
+  coverFile: null,
+};
+
+// ─── Shared styles ────────────────────────────────────────────────────────────
+
+const selectClass =
+  "w-full px-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-indigo-400/50 transition-all";
+
+// ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function CreateCoursePage() {
   const router = useRouter();
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState<1 | 2>(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [formData, setFormData] = useState<FormData>(INITIAL_FORM);
+  const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
 
-  const [formData, setFormData] = useState({
-    title: "",
-    subtitle: "",
-    slug: "",
-    level: "beginner",
-    price: 0,
-    currency: "EUR",
-    description: "",
-    coverPreview: "" as string | null,
-    coverFile: null as File | null,
-  });
-
+  /** Switch steps and always clear any lingering error message */
+  function goToStep(n: 1 | 2) {
+    setStep(n);
+    setServerError(null);
+  }
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleChange = (
+  // ── Handlers ─────────────────────────────────────────────────────────────────
+
+  /** Generic handler for all fields except title and slug */
+  function handleChange(
     e: React.ChangeEvent<
       HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
     >,
-  ) => {
+  ) {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
-  };
+  }
 
-  const handleCoverChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  /** Title change — also auto-updates slug unless user edited it manually */
+  function handleTitleChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const title = e.target.value;
+    setFormData((prev) => ({
+      ...prev,
+      title,
+      slug: slugManuallyEdited ? prev.slug : toSlug(title),
+    }));
+  }
+
+  /** Slug change — user is taking manual control */
+  function handleSlugChange(e: React.ChangeEvent<HTMLInputElement>) {
+    setSlugManuallyEdited(true);
+    setFormData((prev) => ({ ...prev, slug: e.target.value }));
+  }
+
+  /** Reset slug back to auto-generated value */
+  function resetSlug() {
+    setSlugManuallyEdited(false);
+    setFormData((prev) => ({ ...prev, slug: toSlug(prev.title) }));
+  }
+
+  function handleCoverChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (file) {
-      setFormData((prev) => ({ ...prev, coverFile: file }));
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setFormData((prev) => ({
-          ...prev,
-          coverPreview: reader.result as string,
-        }));
-      };
-      reader.readAsDataURL(file);
-    }
-  };
+    if (!file) return;
+    setFormData((prev) => ({ ...prev, coverFile: file }));
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setFormData((prev) => ({
+        ...prev,
+        coverPreview: reader.result as string,
+      }));
+    };
+    reader.readAsDataURL(file);
+  }
 
-  const validateForm = () => {
+  function removeCover(e: React.MouseEvent) {
+    e.stopPropagation();
+    setFormData((prev) => ({ ...prev, coverPreview: null, coverFile: null }));
+  }
+
+  function validate(): string | null {
     if (!formData.title.trim()) return "Название курса обязательно";
     if (!formData.slug.trim()) return "Slug обязателен";
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(formData.slug))
-      return "Slug может содержать только строчные буквы, цифры и дефисы";
+      return "Slug: только строчные латинские буквы, цифры и дефисы";
     return null;
-  };
+  }
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setServerError(null);
 
-    const validationError = validateForm();
+    const validationError = validate();
     if (validationError) {
       setServerError(validationError);
       return;
@@ -73,7 +182,12 @@ export default function CreateCoursePage() {
     setIsSubmitting(true);
 
     try {
-      const payload = {
+      // Only send coverUrl when it's a real HTTP URL — never send base64
+      const coverUrl = formData.coverPreview?.startsWith("http")
+        ? formData.coverPreview
+        : undefined;
+
+      const created = await createCourse({
         title: formData.title.trim(),
         slug: formData.slug.trim(),
         subtitle: formData.subtitle.trim() || undefined,
@@ -81,155 +195,156 @@ export default function CreateCoursePage() {
         level: formData.level,
         price: Number(formData.price),
         currency: formData.currency,
-        coverUrl:
-          "https://i.pinimg.com/736x/da/d3/61/dad36114a80695d42f6aa2c064ecf8c1.jpg",
-      };
-
-      const res = await fetch("http://localhost:3001/courses", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          Authorization: `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6Ijg2MGZhMTc5LTViODktNGJiNi05NzFiLWMxZTBkZGM5MGVjNyIsImVtYWlsIjoiVXJzdWxhX1N0cm9zaW4yNUB5YWhvby5jb20iLCJyb2xlIjoiIiwidG9rZW5faWQiOiIzMjMwMzIzNjJkMzAzMTJkMzIzNDIwMzEzNjNhMzUzMzNhMzUzNzJlMzczMzMwMzIzOTM2MzUzNjM3MjAyYjMwMzUzMDMwMjAyYjMwMzUyMDZkM2QyYjM0MzcyZTMwMzczOTM0MzYzMDM5MzgzNzM4MzYzMDY2NjEzMTM3MzkyZDM1NjIzODM5MmQzNDYyNjIzNjJkMzkzNzMxNjIyZDYzMzE2NTMwNjQ2NDYzMzkzMDY1NjMzNyIsImlzcyI6ImhhbmRib29rcy1hcGkiLCJzdWIiOiI4NjBmYTE3OS01Yjg5LTRiYjYtOTcxYi1jMWUwZGRjOTBlYzciLCJleHAiOjE3NjkzNDIwMzcsImlhdCI6MTc2OTI1NTYzN30.yjE8fuY7OLGmQxFoiZma5UjWlNzkV0mPPZgsc_nHOeM`,
-        },
-        body: JSON.stringify(payload),
+        coverUrl,
       });
 
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(
-          errorData.message ||
-            errorData.error ||
-            `Ошибка ${res.status}: Не удалось создать курс`,
-        );
-      }
-
-      const response = await res.json();
-      const createdCourse = response?.data; // или response?.data?.course
-      if (createdCourse?.Slug || createdCourse?.ID) {
-        router.push(`/courses/${createdCourse.Slug || createdCourse.ID}`);
-      }
-    } catch (error) {
-      // setServerError(error.message || "Произошла ошибка при создании курса");
-      console.error(error);
+      router.push("/courses/" + (created.Slug || created.ID));
+    } catch (err) {
+      setServerError(
+        err instanceof Error
+          ? err.message
+          : "Произошла ошибка при создании курса",
+      );
     } finally {
       setIsSubmitting(false);
     }
-  };
+  }
+
+  // ── Derived state ─────────────────────────────────────────────────────────────
+
+  const canProceed = Boolean(formData.title.trim() && formData.slug.trim());
+
+  // ── Render ────────────────────────────────────────────────────────────────────
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-gradient-to-br from-indigo-950 via-purple-900 to-indigo-900">
-      <AnimatedGradientBackground />
+    <div className="relative min-h-screen overflow-hidden">
+      <PageBackground />
 
       <div className="relative z-10 min-h-screen flex flex-col">
-        {/* Хедер */}
-        <header className="bg-white/5 backdrop-blur-xl border-b border-white/10 px-6 py-5 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <Link
-              href="/courses"
-              className="flex items-center gap-2 text-indigo-300 hover:text-indigo-200 transition"
-            >
-              <ArrowLeft className="w-5 h-5" />
-              <span>Назад к курсам</span>
-            </Link>
-          </div>
+        {/* ── Top bar ── */}
+        <header className="bg-white/5 backdrop-blur-xl border-b border-white/10 px-6 py-4 flex items-center justify-between gap-4">
+          {/* Left: back link */}
+          <Link
+            href="/courses"
+            className="flex items-center gap-2 text-indigo-300 hover:text-indigo-200 transition-colors shrink-0"
+          >
+            <ArrowLeft className="w-5 h-5" />
+            <span className="hidden sm:inline text-sm font-medium">
+              Назад к курсам
+            </span>
+          </Link>
 
+          {/* Center: logo */}
+          <Logo size="sm" href="/" />
+
+          {/* Right: step controls */}
           <div className="flex items-center gap-3">
-            <span className="text-indigo-300 text-sm hidden sm:block">
+            <span className="text-indigo-300/60 text-sm hidden sm:block">
               Шаг {step} из 2
             </span>
-            <button
-              onClick={() => setStep(step - 1)}
+
+            <Button
+              variant="secondary"
+              size="sm"
+              type="button"
               disabled={step === 1}
-              className="px-5 py-2.5 bg-white/10 backdrop-blur-sm border border-white/20 rounded-xl text-white disabled:opacity-40 disabled:cursor-not-allowed hover:bg-white/15 transition"
+              onClick={() => goToStep(1)}
             >
               Назад
-            </button>
+            </Button>
+
             {step === 2 ? (
-              <button
-                type="submit"
+              <Button
+                variant="primary"
+                size="sm"
                 form="course-form"
-                className="px-6 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 rounded-xl text-white font-semibold hover:from-indigo-500 hover:to-purple-500 hover:shadow-lg hover:shadow-indigo-500/30 transition-all flex items-center gap-2"
+                type="submit"
+                loading={isSubmitting}
               >
-                <Save className="w-5 h-5" />
-                Создать курс
-              </button>
+                <Save className="w-4 h-4" />
+                {isSubmitting ? "Создание..." : "Создать курс"}
+              </Button>
             ) : (
-              <button
-                onClick={() => setStep(2)}
-                disabled={!formData.title || !formData.slug}
-                className="px-6 py-2.5 bg-indigo-600 rounded-xl text-white font-semibold hover:bg-indigo-500 transition disabled:opacity-50 disabled:cursor-not-allowed"
+              <Button
+                variant="primary"
+                size="sm"
+                type="button"
+                disabled={!canProceed}
+                onClick={() => goToStep(2)}
               >
                 Продолжить
-              </button>
+              </Button>
             )}
           </div>
         </header>
 
-        {/* Основной контент */}
+        {/* ── Main content ── */}
         <main className="flex-1 p-6 lg:p-10">
           <div className="max-w-4xl mx-auto">
-            <div className="mb-12 text-center md:text-left">
-              <div className="inline-flex items-center gap-3 mb-4">
-                <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg">
+            {/* Page title */}
+            <div className="mb-12">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shrink-0">
                   <BookOpen className="w-6 h-6 text-white" />
                 </div>
                 <h1 className="text-4xl md:text-5xl font-bold text-white">
-                  Создание нового курса
+                  Новый курс
                 </h1>
               </div>
-              <p className="text-indigo-200/80 text-lg">
-                Заполните информацию, чтобы ваш курс появился в каталоге
+              <p className="text-indigo-200/70 text-lg pl-15">
+                Заполните информацию, чтобы курс появился в каталоге
               </p>
             </div>
+
+            {/* Global error banner */}
+            {serverError && (
+              <div className="mb-8 px-5 py-4 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400 text-sm">
+                {serverError}
+              </div>
+            )}
 
             <form
               id="course-form"
               onSubmit={handleSubmit}
               className="space-y-12"
             >
-              {/* Шаг 1: Основная информация */}
+              {/* ── Step 1: Basic info ── */}
               {step === 1 && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                  {/* Left column */}
                   <div className="space-y-6">
-                    <div>
-                      <label className="block text-white/90 font-medium mb-2">
-                        Название курса *
-                      </label>
-                      <input
-                        type="text"
-                        name="title"
-                        value={formData.title}
-                        onChange={handleChange}
-                        required
-                        className="w-full px-5 py-3 bg-white/5 backdrop-blur-sm border border-white/20 rounded-xl text-white placeholder-white/40 focus:outline-none focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/30 transition"
-                        placeholder="Например: Полный курс по React и Next.js 2026"
-                      />
-                    </div>
+                    <Input
+                      id="title"
+                      name="title"
+                      label="Название курса *"
+                      placeholder="Например: Полный курс по React и Next.js 2026"
+                      value={formData.title}
+                      onChange={handleTitleChange}
+                      required
+                    />
 
-                    <div>
-                      <label className="block text-white/90 font-medium mb-2">
-                        Подзаголовок
-                      </label>
-                      <input
-                        type="text"
-                        name="subtitle"
-                        value={formData.subtitle || ""}
-                        onChange={handleChange}
-                        className="w-full px-5 py-3 bg-white/5 backdrop-blur-sm border border-white/20 rounded-xl text-white placeholder-white/40 focus:outline-none focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/30 transition"
-                        placeholder="Короткое описание, которое зацепит студента"
-                      />
-                    </div>
+                    <Input
+                      id="subtitle"
+                      name="subtitle"
+                      label="Подзаголовок"
+                      placeholder="Короткое описание, которое зацепит студента"
+                      value={formData.subtitle}
+                      onChange={handleChange}
+                    />
 
-                    <div>
-                      <label className="block text-white/90 font-medium mb-2">
+                    <div className="flex flex-col gap-1.5">
+                      <label
+                        htmlFor="level"
+                        className="text-sm font-semibold text-white/90"
+                      >
                         Уровень сложности
                       </label>
                       <select
+                        id="level"
                         name="level"
                         value={formData.level}
                         onChange={handleChange}
-                        className="w-full px-5 py-3 bg-white/5 backdrop-blur-sm border border-white/20 rounded-xl text-white focus:outline-none focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/30 transition"
+                        className={selectClass}
                       >
                         <option value="beginner">Начинающий</option>
                         <option value="intermediate">Средний</option>
@@ -238,51 +353,64 @@ export default function CreateCoursePage() {
                     </div>
                   </div>
 
+                  {/* Right column */}
                   <div className="space-y-6">
+                    {/* Slug field with auto-generate hint */}
                     <div>
-                      <label className="block text-white/90 font-medium mb-2">
-                        Slug (URL-адрес) *
-                      </label>
-                      <input
-                        type="text"
+                      <Input
+                        id="slug"
                         name="slug"
+                        label="Slug (URL-адрес) *"
+                        placeholder="react-nextjs-2026"
                         value={formData.slug}
-                        onChange={handleChange}
+                        onChange={handleSlugChange}
                         required
                         pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$"
-                        className="w-full px-5 py-3 bg-white/5 backdrop-blur-sm border border-white/20 rounded-xl text-white placeholder-white/40 focus:outline-none focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/30 transition"
-                        placeholder="react-nextjs-2026"
+                        rightElement={
+                          slugManuallyEdited ? (
+                            <button
+                              type="button"
+                              onClick={resetSlug}
+                              title="Сбросить к авто-сгенерированному"
+                              className="text-indigo-400 hover:text-indigo-200 transition-colors"
+                            >
+                              <RefreshCw className="w-4 h-4" />
+                            </button>
+                          ) : undefined
+                        }
                       />
-                      <p className="mt-1.5 text-xs text-indigo-300/70">
-                        Только строчные буквы, цифры и дефисы
+                      <p className="mt-1.5 text-xs text-indigo-300/60">
+                        {slugManuallyEdited
+                          ? "Ручной режим — только строчные латинские буквы, цифры и дефисы"
+                          : "Авто-генерируется из названия"}
                       </p>
                     </div>
 
                     <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-white/90 font-medium mb-2">
-                          Цена
-                        </label>
-                        <input
-                          type="number"
-                          name="price"
-                          value={formData.price}
-                          onChange={handleChange}
-                          min="0"
-                          step="0.01"
-                          className="w-full px-5 py-3 bg-white/5 backdrop-blur-sm border border-white/20 rounded-xl text-white placeholder-white/40 focus:outline-none focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/30 transition"
-                        />
-                      </div>
+                      <Input
+                        id="price"
+                        name="price"
+                        label="Цена"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={formData.price}
+                        onChange={handleChange}
+                      />
 
-                      <div>
-                        <label className="block text-white/90 font-medium mb-2">
+                      <div className="flex flex-col gap-1.5">
+                        <label
+                          htmlFor="currency"
+                          className="text-sm font-semibold text-white/90"
+                        >
                           Валюта
                         </label>
                         <select
+                          id="currency"
                           name="currency"
                           value={formData.currency}
                           onChange={handleChange}
-                          className="w-full px-5 py-3 bg-white/5 backdrop-blur-sm border border-white/20 rounded-xl text-white focus:outline-none focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/30 transition"
+                          className={selectClass}
                         >
                           <option value="EUR">EUR</option>
                           <option value="USD">USD</option>
@@ -294,54 +422,48 @@ export default function CreateCoursePage() {
                 </div>
               )}
 
-              {/* Шаг 2: Обложка + описание */}
+              {/* ── Step 2: Cover + description ── */}
               {step === 2 && (
-                <div className="space-y-12">
-                  {/* Загрузка обложки */}
-                  <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-8 md:p-10">
+                <div className="space-y-10">
+                  {/* Cover upload */}
+                  <section className="card-glass p-8 md:p-10">
                     <h2 className="text-2xl font-bold text-white mb-6">
                       Обложка курса
                     </h2>
 
-                    <div className="flex flex-col md:flex-row gap-8 items-center md:items-start">
+                    <div className="flex flex-col md:flex-row gap-8 items-start">
+                      {/* Drop zone */}
                       <div
-                        className="w-full md:w-80 aspect-video rounded-2xl overflow-hidden border-2 border-dashed border-white/20 flex items-center justify-center relative group cursor-pointer hover:border-indigo-500/50 transition"
+                        className="w-full md:w-80 shrink-0 aspect-video rounded-2xl overflow-hidden border-2 border-dashed border-white/20 flex items-center justify-center relative group cursor-pointer hover:border-indigo-500/50 transition-colors"
                         onClick={() => fileInputRef.current?.click()}
                       >
                         {formData.coverPreview ? (
-                          <img
-                            src={formData.coverPreview}
-                            alt="Preview"
-                            className="w-full h-full object-cover"
-                          />
+                          <>
+                            <img
+                              src={formData.coverPreview}
+                              alt="Preview"
+                              className="w-full h-full object-cover"
+                            />
+                            <button
+                              type="button"
+                              onClick={removeCover}
+                              className="absolute top-3 right-3 bg-red-600/80 hover:bg-red-600 text-white p-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
+                              aria-label="Удалить обложку"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </>
                         ) : (
-                          <div className="text-center p-8">
-                            <Upload className="w-12 h-12 text-white/40 mx-auto mb-4" />
-                            <p className="text-white/70">
+                          <div className="text-center p-6">
+                            <Upload className="w-12 h-12 text-white/40 mx-auto mb-3" />
+                            <p className="text-white/70 text-sm">
                               Нажмите или перетащите изображение
                             </p>
-                            <p className="text-sm text-white/50 mt-2">
-                              Рекомендуемый размер: 1920×1080
+                            <p className="text-white/40 text-xs mt-1">
+                              Рекомендуется: 1920×1080
                             </p>
                           </div>
                         )}
-
-                        {formData.coverPreview && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setFormData((prev) => ({
-                                ...prev,
-                                coverPreview: null,
-                              }));
-                            }}
-                            className="absolute top-3 right-3 bg-red-600/80 text-white p-2 rounded-full opacity-0 group-hover:opacity-100 transition"
-                          >
-                            <X className="w-5 h-5" />
-                          </button>
-                        )}
-
                         <input
                           ref={fileInputRef}
                           type="file"
@@ -351,34 +473,44 @@ export default function CreateCoursePage() {
                         />
                       </div>
 
+                      {/* Tips */}
                       <div className="flex-1">
-                        <p className="text-indigo-200 mb-4">
-                          Красивая обложка значительно повышает кликабельность
-                          курса.
+                        <p className="text-indigo-200/80 mb-4 leading-relaxed">
+                          Красивая обложка значительно повышает
+                          привлекательность курса в каталоге.
                         </p>
-                        <ul className="space-y-2 text-sm text-indigo-200/80">
+                        <ul className="space-y-2 text-sm text-indigo-200/60">
                           <li>• Формат: JPG, PNG, WebP</li>
                           <li>• Размер до 5 МБ</li>
-                          <li>• Соотношение 16:9</li>
+                          <li>• Соотношение сторон 16:9</li>
                         </ul>
                       </div>
                     </div>
-                  </div>
+                  </section>
 
-                  {/* Краткое описание (можно расширить до full editor позже) */}
-                  <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-8 md:p-10">
+                  {/* Description */}
+                  <section className="card-glass p-8 md:p-10">
                     <h2 className="text-2xl font-bold text-white mb-6">
-                      Краткое описание
+                      Описание курса
                     </h2>
-                    <textarea
-                      name="description"
-                      // value={formData.description || ""}
-                      // onChange={handleChange}
-                      rows={6}
-                      className="w-full px-5 py-4 bg-white/5 backdrop-blur-sm border border-white/20 rounded-xl text-white placeholder-white/40 focus:outline-none focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/30 transition resize-none"
-                      placeholder="Расскажите, что получит студент после прохождения курса..."
-                    />
-                  </div>
+                    <div className="flex flex-col gap-1.5">
+                      <label
+                        htmlFor="description"
+                        className="text-sm font-semibold text-white/90"
+                      >
+                        Краткое описание
+                      </label>
+                      <textarea
+                        id="description"
+                        name="description"
+                        value={formData.description}
+                        onChange={handleChange}
+                        rows={6}
+                        placeholder="Расскажите, что получит студент после прохождения курса..."
+                        className="w-full px-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-xl text-white placeholder-white/40 focus:outline-none focus:ring-2 focus:ring-indigo-400/50 transition-all resize-none"
+                      />
+                    </div>
+                  </section>
                 </div>
               )}
             </form>
